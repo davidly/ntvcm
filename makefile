@@ -34,7 +34,7 @@ CC	= g++
 
 LIBS	= 
 LFLAGS	= -static
-CFLAGS	= -ggdb -fno-builtin -I .
+CFLAGS	= -ggdb -I .
 
 ifndef VERBOSE
 VERBOSE	= 0

@@ -18,8 +18,8 @@
 //     cl /nologo /openmp ntvcm.cxx x80.cxx /Oti2 /Ob2 /Qpar /Fa /EHac /Zi /DDEBUG /D_AMD64_ /link user32.lib ntdll.lib /OPT:REF
 //     cl /nologo /openmp ntvcm.cxx x80.cxx /Oti2 /Ob2 /Qpar /Fa /EHac /Zi /DNDEBUG /D_AMD64_ /link user32.lib ntdll.lib /OPT:REF
 // To build on Linux debug and release:
-//     g++ -ggdb -Ofast -fopenmp -fno-builtin -D DEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm
-//     g++ -ggdb -Ofast -fopenmp -fno-builtin -D NDEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm
+//     g++ -ggdb -Ofast -fopenmp -D DEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm
+//     g++ -ggdb -Ofast -fopenmp -D NDEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm
 // To build on Windows with mingw64 & g++: (performance is >10% faster than the Microsoft compiler)
 //     g++ -Ofast -ggdb -fopenmp -D _MSC_VER ntvcm.cxx x80.cxx -I ../djl -D DEBUG -o ntvcm.exe -static -lwininet
 //     g++ -Ofast -ggdb -fopenmp -D _MSC_VER ntvcm.cxx x80.cxx -I ../djl -D NDEBUG -o ntvcm.exe -static -lwininet

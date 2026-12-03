@@ -1,5 +1,5 @@
 # with RSS
-#g++ -ggdb -Og -fno-builtin -D NTVCM_RSS_SUPPORT -D DEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm  -static
+#g++ -ggdb -Og -D NTVCM_RSS_SUPPORT -D DEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm  -static
 
 # without RSS
-g++ -ggdb -O3 -fno-builtin -D DEBUG -I . ntvcm.cxx x80.cxx -o ntvcm
+g++ -ggdb -O3 -D DEBUG -I . ntvcm.cxx x80.cxx -o ntvcm
