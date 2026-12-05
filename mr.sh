@@ -3,14 +3,14 @@ BUILD=$(printf "%04d" "$(git rev-list --count HEAD 2> /dev/null)" )
 #echo $COMMIT $BUILD
 if [[ -z ${COMMIT} ]]; then
   # with RSS
-  #g++ -ggdb -flto -Ofast -fopenmp -D NTVCM_RSS_SUPPORT -D NDEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm -static
+  #g++ -ggdb -flto=auto -Ofast -fopenmp -D NTVCM_RSS_SUPPORT -D NDEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm -static
   # without RSS
-  g++ -ggdb -flto -Ofast -D NDEBUG -I . ntvcm.cxx x80.cxx -o ntvcm -static
+  g++ -ggdb -flto=auto -Ofast -D NDEBUG -I . ntvcm.cxx x80.cxx -o ntvcm -static
 else
   # with RSS
-  #g++ -ggdb -flto -Ofast -fopenmp -D NTVCM_RSS_SUPPORT -D COMMIT_ID="\" [Commit Id:$COMMIT]\"" -D NDEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm  -static
+  #g++ -ggdb -flto=auto -Ofast -fopenmp -D NTVCM_RSS_SUPPORT -D COMMIT_ID="\" [Commit Id:$COMMIT]\"" -D NDEBUG -I . ntvcm.cxx x80.cxx -lssl -lcrypto -o ntvcm  -static
   # without RSS
-  g++ -ggdb -flto -Ofast -fopenmp -D BUILD="\".$BUILD\"" -D COMMIT_ID="\" [Commit Id:$COMMIT]\"" -D NDEBUG -I . ntvcm.cxx x80.cxx -o ntvcm -static
+  g++ -ggdb -flto=auto -Ofast -fopenmp -D BUILD="\".$BUILD\"" -D COMMIT_ID="\" [Commit Id:$COMMIT]\"" -D NDEBUG -I . ntvcm.cxx x80.cxx -o ntvcm -static
 fi
 
 
