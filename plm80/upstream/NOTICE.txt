@@ -1,8 +1,8 @@
 Intel PL/M-80 compiler, passes PLM81 and PLM82, version 4.1.
 Original software: Intel Corporation; PDP-10 Fortran/Tymshare runtime authors.
 These historical third-party executables are not newly authored project code.
-No new license or public-domain status is asserted for them, and they are not
-distributed with this repository.
+No new license or public-domain status is asserted for them. Copies are
+included in this repository so ntvcm can run them.
 
 Source archive:
 https://vtda.org/bits/software/DEC/PDP-10/tymshare/169278.tape.bz2

@@ -16,7 +16,8 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / 'mac80'))
 import run as int80  # noqa: E402
 from compile import CompileError  # noqa: E402
-NTVCM = ROOT / ('ntvcm.exe' if os.name == 'nt' else 'ntvcm')
+# NTVCM selects another build, as tests/smoke.py does.
+NTVCM = Path(os.environ.get('NTVCM', ROOT / ('ntvcm.exe' if os.name == 'nt' else 'ntvcm')))
 INT80 = all((HERE / 'upstream' / name).is_file() for name in ('int80.sav', 'int80e.sav'))
 MAC80 = (ROOT / 'mac80/upstream/mac80.sav').is_file()
 PLM80 = all((ROOT / 'plm80/upstream' / name).is_file() for name in ('plm81.sav', 'plm82.sav'))

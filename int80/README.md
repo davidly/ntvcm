@@ -1,27 +1,16 @@
 # Intel INTERP/80 1.5 for ntvcm
 
-## Optional local-image component — setup first
+## Setup
 
 INTERP/80 is the 8080 instruction-set simulator that Intel supplied with
 MAC80 and PL/M-80 on Tymshare. Like them it is PDP-10 Fortran, and it runs on
 the [plm80](../plm80/README.md) runner. `run.py` gives it a minimal CP/M, so the
-same `.COM` files run in INTERP/80 and in ntvcm. The simulator executables are
-not included or automatically downloaded. Redistribution permission for these
-historical Intel/Tymshare images has not been established. Pins and
-provenance are in [upstream/NOTICE.txt](upstream/NOTICE.txt).
-
-If you have the right to use them, recover the images from a lawfully obtained
-copy of Tymshare tape 169278:
-
-```sh
-python3 int80/recover.py /path/to/169278.tape.bz2
-```
-
-Recovery verifies the tape's SHA-256, extracts `INT80.SAV` and `INT80E.SAV`
-from its `(UPL)` directory, verifies both, and writes them to `int80/upstream/`.
-Build the native PDP-10 runner with `plm80/m.sh` (Windows: `plm80\m.bat`). It
-simulates six to eight million 8080 states a second; the Python runner is
-more than 100 times slower.
+same `.COM` files run in INTERP/80 and in ntvcm. The simulator images,
+`int80.sav` and `int80e.sav`, are in `int80/upstream/`; their provenance and
+checksums are in [upstream/NOTICE.txt](upstream/NOTICE.txt). The native PDP-10
+runner is included for Windows (`plm80/pdp10.exe`); on Linux and MacOS build
+it with `plm80/m.sh`. It simulates six to eight million 8080 states a second;
+the Python runner is more than 100 times slower.
 
 ## Run
 

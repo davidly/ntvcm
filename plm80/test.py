@@ -13,7 +13,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import compile as plm80  # noqa: E402
 from pdp10 import NATIVE, PDP10, RH  # noqa: E402
-NTVCM = HERE.parent / ('ntvcm.exe' if os.name == 'nt' else 'ntvcm')
+# NTVCM selects another build, as tests/smoke.py does.
+NTVCM = Path(os.environ.get('NTVCM', HERE.parent / ('ntvcm.exe' if os.name == 'nt' else 'ntvcm')))
 IMAGES = all((HERE / 'upstream' / name).is_file() for name in ('plm81.sav', 'plm82.sav'))
 
 

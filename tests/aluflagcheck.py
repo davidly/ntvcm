@@ -14,7 +14,7 @@ random values for each operand. Exits 0 if everything matches, 1 otherwise.
 
 Usage:  aluflagcheck.py [path-to-ntvcm]      (default: ./ntvcm)
 """
-import os, random, subprocess, sys, tempfile
+import concurrent.futures, os, random, subprocess, sys, tempfile
 
 NTVCM = sys.argv[1] if len(sys.argv) > 1 else "./ntvcm"
 
@@ -423,14 +423,21 @@ def compare(name, got, want, mask, width):
 
 def main():
     failures = 0
+    work = [(mode, case) for mode in ("z80", "8080") for case in cases(mode)]
     with tempfile.TemporaryDirectory() as d:
-        for mode in ("z80", "8080"):
-            for name, program, expect, mask in cases(mode):
-                path = os.path.join(d, "ALU.COM")
-                with open(path, "wb") as f:
-                    f.write(program)
-                args = [NTVCM] + (["-8"] if mode == "8080" else []) + [path]
-                got = subprocess.run(args, capture_output=True, timeout=600).stdout.decode("latin-1")
+        def run(item):
+            # Each program gets its own folder: CP/M names are 8.3, so they all stay ALU.COM.
+            index, (mode, (name, program, expect, mask)) = item
+            folder = os.path.join(d, str(index))
+            os.mkdir(folder)
+            path = os.path.join(folder, "ALU.COM")
+            with open(path, "wb") as f:
+                f.write(program)
+            args = [NTVCM] + (["-8"] if mode == "8080" else []) + [path]
+            return subprocess.run(args, capture_output=True, timeout=600).stdout.decode("latin-1")
+        # The emulator runs are independent and take most of the time, so run them at once; results print in order.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+            for (mode, (name, program, expect, mask)), got in zip(work, pool.map(run, enumerate(work))):
                 got = "".join(ch for ch in got if ch in "0123456789ABCDEF")
                 width = 4 if "hl,de" in name or "ix,de" in name else 2
                 bad = compare(name, got, expect(), mask, width)

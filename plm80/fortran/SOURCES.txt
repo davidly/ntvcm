@@ -1,0 +1,34 @@
+Fortran sources of Intel's 8080 PL/M compiler (passes PLM81 and PLM82).
+Copies of the downloads below, kept here with their origins.
+
+The sources are VERSION 2.0, JANUARY 1975, COPYRIGHT (C) 1975 INTEL
+CORPORATION, "MODIFIED BY JEFF OGDEN (UM), DECEMBER 1977". They are older than
+the version 4.1 PLM81.SAV and PLM82.SAV images this repository runs from
+Tymshare tape 169278, so they will not reproduce those images exactly.
+
+mts-1989/   plm80s.zip, from The Unofficial CP/M Web Site
+            http://www.cpm.z80.de/download/plm80s.zip
+            (listed at http://www.cpm.z80.de/source.html as "PLM compiler source")
+            Extracted by John Fisher (RPI) from Michigan Terminal System
+            distribution tapes, 1989. README.PLM: "to the best of my
+            knowledge, you are free to use it for personal and educational
+            applications." Files: PLM81.FOR, PLM82.FOR, PLMLANG.DOC,
+            PLMCOMP.DOC, PLMSAMP.PLM/.HEX/.PRN, README.PLM.
+
+xplm-2008/  xplm.zip, from the same site
+            http://www.cpm.z80.de/download/xplm.zip
+            The same Fortran adapted for f77 (plm81.f, plm82.f: larger macro
+            table, EXTERNAL declarations), its f2c translation to C, and DOS
+            executables built with Borland BCC.
+
+archives/   the two zip files as downloaded on 2026-11-08.
+
+SHA-256 of the downloads:
+2e138fdddedee88a5b6169a0f0978507c23939d97370c826f393010cd2c5d2e5  plm80s.zip
+14e8aaac1c1258bdf2088940f4b3427b61d0cc993294f4f39a557926f8586709  xplm.zip
+
+Not found anywhere searched (web, GitHub, MTS D6.0 tapes, every text file on
+Tymshare tape 169278): Fortran sources for PL/M-8 (PLM1/PLM2), MAC8, MAC80,
+INTERP/8 or INTERP/80. The MTS D6.0 index lists PLM pass 1 and 2 sources
+(PLM81.S, PLM82.S) but they are not on those tapes. Related C ports: Mark
+Ogden's https://github.com/ogdenpm/c-ports (plm81, plm82).

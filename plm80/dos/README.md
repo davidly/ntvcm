@@ -7,8 +7,8 @@ Fortran into MS-DOS programs with Microsoft Fortran 5.1, running in
 [ntvdm](https://github.com/davidly/ntvdm), then runs them in ntvdm to compile
 PL/M programs for CP/M. The resulting `.COM` files run in ntvcm.
 
-Nothing here is distributed: the Fortran sources go in the Git-ignored
-`plm80/fortran/`, and the DOS executables in the Git-ignored `plm80/dos/bin/`.
+The Fortran sources are in `plm80/fortran/`, and the DOS executables built
+from them are in `plm80/dos/bin/`.
 
 ## Setup
 

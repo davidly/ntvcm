@@ -1,18 +1,12 @@
 __pycache__/
 ntvcm.dSYM/
-# PL/M-80: local compiler images, native runner and generated programs.
-/plm80/upstream/*.sav
+# PL/M-80: the native runner built on Linux and MacOS, and generated programs.
 /plm80/pdp10
-/plm80/pdp10.exe
 /plm80/*.obj
 /plm80/examples/*.com
 /plm80/examples/*.hex
-# MAC80 and INTERP/80: local images and assembled programs.
-/mac80/upstream/*.sav
+# MAC80: assembled programs.
 /mac80/examples/*.com
 /mac80/examples/*.hex
-/int80/upstream/*.sav
-# PL/M-80 Fortran sources: local reference copies only.
-/plm80/fortran/
-/plm80/dos/bin/
+# PL/M-80 built with gfortran.
 /plm80/gfortran/bin/

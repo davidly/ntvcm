@@ -1,27 +1,16 @@
 # Intel MAC80 2.4 for ntvcm
 
-## Optional local-image component — setup first
+## Setup
 
 Intel's original MAC80 8080 macro cross-assembler builds programs here for
 CP/M, and the resulting `.COM` files run in ntvcm. It shipped with PL/M-80 on
 the same Tymshare service and runs on the same PDP-10 runner as
-[plm80](../plm80/README.md). The assembler executables are not included or
-automatically downloaded. Redistribution permission for these historical
-Intel/Tymshare images has not been established. Pins and provenance are in
-[upstream/NOTICE.txt](upstream/NOTICE.txt).
-
-If you have the right to use them, recover the images from a lawfully obtained
-copy of Tymshare tape 169278:
-
-```sh
-python3 mac80/recover.py /path/to/169278.tape.bz2
-```
-
-Recovery verifies the tape's SHA-256, extracts `MAC80.SAV` and `MAC80E.SAV`
-from its `(UPL)` directory, verifies both, and writes them to `mac80/upstream/`.
-Build the native PDP-10 runner with `plm80/m.sh` (Windows: `plm80\m.bat`);
-without it the Python runner takes a few seconds per file instead of a tenth
-of a second.
+[plm80](../plm80/README.md). The assembler images, `mac80.sav` and
+`mac80e.sav`, are in `mac80/upstream/`; their provenance and checksums are in
+[upstream/NOTICE.txt](upstream/NOTICE.txt). The native PDP-10 runner is
+included for Windows (`plm80/pdp10.exe`); on Linux and MacOS build it with
+`plm80/m.sh`. Without it the Python runner takes a few seconds per file
+instead of a tenth of a second.
 
 ## Assemble and run
 

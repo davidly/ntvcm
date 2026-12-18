@@ -14,7 +14,8 @@ sys.path.insert(0, str(HERE))
 import assemble  # noqa: E402
 from compile import CompileError, com_file, hex_file  # noqa: E402
 from pdp10 import NATIVE  # noqa: E402
-NTVCM = HERE.parent / ('ntvcm.exe' if os.name == 'nt' else 'ntvcm')
+# NTVCM selects another build, as tests/smoke.py does.
+NTVCM = Path(os.environ.get('NTVCM', HERE.parent / ('ntvcm.exe' if os.name == 'nt' else 'ntvcm')))
 IMAGES = all((HERE / 'upstream' / name).is_file() for name in ('mac80.sav', 'mac80e.sav'))
 
 # SHA-256 of each example's Intel HEX. The sieve, e and ttt values are also

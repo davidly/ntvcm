@@ -1,36 +1,25 @@
 # Intel PL/M-80 4.1 for ntvcm
 
-## Optional local-image component — setup first
+## Setup
 
 Intel's original PL/M-80 cross-compiler, passes PLM81 and PLM82 version 4.1,
 compiles programs here for CP/M, and the resulting `.COM` files run in ntvcm.
-The compiler executables are not included or automatically downloaded.
-Redistribution permission for these historical Intel/Tymshare images has not
-been established. Pins and provenance are in [upstream/NOTICE.txt](upstream/NOTICE.txt).
-
-If you have the right to use them, recover the images from a lawfully obtained
-copy of Tymshare tape 169278:
-
-```sh
-python3 plm80/recover.py /path/to/169278.tape.bz2
-```
-
-The tape is archived at
-[VTDA](https://vtda.org/bits/software/DEC/PDP-10/tymshare/169278.tape.bz2)
-(about 379 MiB). Recovery verifies the tape's SHA-256, extracts only
-`PLM81.SAV` and `PLM82.SAV` from its `(UPL)` directory, verifies both, and
-writes them to `plm80/upstream/`. The images and compiled programs stay ignored
-by Git.
+The compiler images, `plm81.sav` and `plm82.sav`, are in `plm80/upstream/`;
+their provenance and checksums are in [upstream/NOTICE.txt](upstream/NOTICE.txt).
+Compiled programs stay ignored by Git.
 
 The compiler is 1970s Fortran for a PDP-10. `pdp10.py` and `pdp10.cxx` run
 it; they are adapted from the runner that ntv8008 uses for Intel's 8008
-PL/M-8, MAC8 and INTERP/8 from the same tape. [MAC80](../mac80/README.md) and
-[INTERP/80](../int80/README.md) use them too. Build the native runner for
-speed (about 0.1 second per compile instead of 1–10 seconds in Python):
+PL/M-8, MAC8 and INTERP/8. [MAC80](../mac80/README.md) and
+[INTERP/80](../int80/README.md) use them too. The native runner takes about
+0.1 second per compile instead of 1–10 seconds in Python. A Windows build,
+`plm80/pdp10.exe`, is included; on Linux and MacOS, build it with:
 
 ```sh
-./plm80/m.sh          # Windows: plm80\m.bat
+./plm80/m.sh          # Windows: plm80\m.bat rebuilds pdp10.exe
 ```
+
+Rebuild it after `pdp10.cxx` changes.
 
 ## Compile and run
 

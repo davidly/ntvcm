@@ -8,8 +8,8 @@ for CP/M. The resulting `.COM` files run in ntvcm. A compile takes a few
 milliseconds. [dos/](../dos/README.md) builds the same source for MS-DOS
 instead.
 
-Nothing here is distributed: the Fortran sources go in the Git-ignored
-`plm80/fortran/`, and the executables in the Git-ignored `plm80/gfortran/bin/`.
+The Fortran sources are in `plm80/fortran/`; the executables go in the
+Git-ignored `plm80/gfortran/bin/`.
 
 ## Setup
 
