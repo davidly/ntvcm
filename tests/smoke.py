@@ -274,7 +274,7 @@ def main():
     args = ap.parse_args()
 
     if not EMU.exists():
-        sys.exit('ntvcm not found at %s: build it first (m.sh, mmac.sh or m.bat), or set NTVCM' % EMU)
+        sys.exit('ntvcm not found at %s: build it first (m.sh or m.bat), or set NTVCM' % EMU)
 
     checks = [(name, fn) for name, fn in CHECKS if not args.k or any(k in name for k in args.k)]
     failed = 0
