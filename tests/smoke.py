@@ -115,7 +115,8 @@ def check_cpu(update, work):
         folder = work / ('%s_%s' % (Path(program).stem, '8080' if i8080 else 'z80'))
         folder.mkdir()
         shutil.copy(ROOT / path, folder / program)
-        rc, out = ntvcm((['-8'] if i8080 else []) + [program], folder)
+        # zexall and zexdoc run all CPU programs in parallel and take over 2 minutes on a Raspberry Pi 4.
+        rc, out = ntvcm((['-8'] if i8080 else []) + [program], folder, timeout=600)
         return item, folder.name, rc, out
 
     notes = []
