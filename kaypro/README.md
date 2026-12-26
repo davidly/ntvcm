@@ -2,6 +2,31 @@
 
 ![Turbo Pascal 3 running in the Kaypro II window](turbo.png)
 
+## Linux, WSLg and macOS
+
+The SDL2 frontend uses the same CRT renderer and character ROM as the Windows version. It connects to ntvcm over a private pseudoterminal and uses libvterm to read the screen. F11 toggles borderless fullscreen. Quit inside the guest to save work. Closing the window terminates the emulator.
+
+Install the build dependencies on Ubuntu with `sudo apt install build-essential pkg-config libsdl2-dev libvterm-dev curl libdigest-sha-perl`. On a Mac with the Xcode command line tools, use `brew install pkg-config sdl2 libvterm`. Linux was tested under WSLg. The macOS build is untested.
+
+From the repository root, build and check the version with
+
+```sh
+./kaypro/m.sh
+./kaypro/kaypro -V
+```
+
+The build checks the ROM digest and embeds the ROM. To build offline, place `81-146a.bin` in this directory. Keep `ntvcm` beside the frontend or one directory above it. Run the frontend from the directory containing your CP/M files. For example, with the repository under `~/github`, run
+
+```sh
+~/github/ntvcm/kaypro/kaypro -b TURBO.COM
+```
+
+The terminal always has 80 columns and 24 rows. The launcher accepts the Windows `-C` option for compatibility. Use `-b` for Turbo Pascal and the usual ntvcm terminal translation options for other programs.
+
+On Linux with X11 or WSLg, install `xdotool` and run `./kaypro/smoke.sh` from the repository root to test arguments, fullscreen, keyboard input, window closure and the guest exit code.
+
+## Windows
+
 Build on Windows with Visual Studio's C++ tools and the Windows SDK. From the ntvcm root run
 
 ```bat
