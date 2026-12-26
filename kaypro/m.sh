@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")"
+# Prefer system packages, then try the optional per-user CRT toolchain.
+if ! pkg-config --exists sdl2 vterm 2>/dev/null; then
+    if [[ -r "$HOME/.local/share/ntv-crt/env.sh" ]]; then
+        source "$HOME/.local/share/ntv-crt/env.sh"
+    fi
+    if ! command -v pkg-config >/dev/null || ! pkg-config --print-errors --exists sdl2 vterm; then
+        echo "Build requires pkg-config, SDL2 and libvterm. See README.md for installation instructions." >&2
+        exit 1
+    fi
+fi
+
 if [[ ! -x ../ntvcm || ../ntvcm.cxx -nt ../ntvcm ]]; then
     (cd .. && bash mr.sh)
 fi
-pkg-config --print-errors --exists sdl2 vterm
 rom=81-146a.bin
 hash=cde431c9e506edf11261f7e7d52fd60b1a43fe2d9ea0d3e06f271d4cab4884fa
 if [[ ! -f "$rom" ]]; then
