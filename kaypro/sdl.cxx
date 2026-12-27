@@ -2,6 +2,9 @@ static constexpr char title[]="Kaypro II", emulator[]="ntvcm";
 static constexpr int initialRows=24;
 static constexpr bool dos=false;
 static void prepare() {}
+#ifdef KAYPRO_SMOKE
+#include "smoke.hxx"
+#endif
 #include "sdl_host.hxx"
 
 static void receive(Terminal& term,const char *data,size_t len) {
