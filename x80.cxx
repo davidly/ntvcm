@@ -46,17 +46,30 @@ void x80_end_emulation() { g_State |= stateEndEmulation; }
 // Optional per-PC execution profiler. Kept behind the existing g_State gate so
 // the instruction loop still has one check for all optional per-instruction work.
 // Weighted by cycles rather than raw execution count (see handle_state()) so a
-// 23-cycle "call" doesn't count the same as a 4-cycle "inc hl".
+// 23-cycle "call" doesn't count the same as a 4-cycle "inc hl". The number of
+// executions and of taken conditional branches are kept next to the cycles.
 static uint64_t * g_pcHits = 0;
+static uint64_t * g_pcRuns = 0;
+static uint64_t * g_pcTaken = 0;
+static bool g_profileBranch = false;       // is the last instruction a conditional branch?
+static uint16_t g_profileFallThrough = 0;  // where it goes if it isn't taken
 static uint16_t g_profileLastPC = 0;
 static uint32_t g_profileLastCycles = 0;
 void x80_profile_enable( bool enable )
 {
 #ifndef WATCOMDOS
     if ( enable && 0 == g_pcHits )
-        g_pcHits = (uint64_t *) calloc( 65536, sizeof( uint64_t ) );
+    {
+        g_pcHits = (uint64_t *) calloc( 65536 * 3, sizeof( uint64_t ) );
+        if ( 0 != g_pcHits )
+        {
+            g_pcRuns = g_pcHits + 65536;
+            g_pcTaken = g_pcRuns + 65536;
+        }
+    }
     if ( enable && ( 0 != g_pcHits ) )
     {
+        g_profileBranch = false;
         g_State |= stateProfile;
         g_profileLastPC = 0;
         g_profileLastCycles = 0;
@@ -67,6 +80,19 @@ void x80_profile_enable( bool enable )
 } //x80_profile_enable
 
 const uint64_t * x80_profile_counts( void ) { return ( g_State & stateProfile ) ? g_pcHits : 0; }
+const uint64_t * x80_profile_runs( void ) { return ( g_State & stateProfile ) ? g_pcRuns : 0; }
+const uint64_t * x80_profile_taken( void ) { return ( g_State & stateProfile ) ? g_pcTaken : 0; }
+
+// Bytes in a conditional branch, or 0 for any other instruction
+template <bool Z80Mode> static uint8_t conditional_branch_length( uint8_t op )
+{
+    if ( op >= 0xc0 )
+    {
+        uint8_t kind = op & 7;
+        return ( 0 == kind ) ? 1 : ( 2 == kind || 4 == kind ) ? 3 : 0; // ret, jp and call
+    }
+    return ( Z80Mode && ( 0x10 == op || 0x20 == ( op & 0xe7 ) ) ) ? 2 : 0; // djnz and jr
+} //conditional_branch_length
 
 enum z80_value_source { vs_register, vs_memory, vs_indexed }; // this impacts how Z80 undocumented Y and X flags are updated
 const uint8_t cyclesnt = 6;  // cycles subtracted when a conditional return isn't taken (both modes), or a conditional call isn't taken on 8080 (Z80 call subtracts 7 instead). Conditional jp/jmp costs the same either way -- no subtraction.
@@ -2484,6 +2510,12 @@ template <bool Z80Mode> not_inlined bool handle_state( uint32_t cycles ) // this
     {
         if ( cycles >= g_profileLastCycles )
             g_pcHits[ g_profileLastPC ] += ( cycles - g_profileLastCycles );
+        if ( g_profileBranch && reg.pc != g_profileFallThrough )
+            g_pcTaken[ g_profileLastPC ]++;
+        g_pcRuns[ reg.pc ]++;
+        uint8_t length = conditional_branch_length<Z80Mode>( memory[ reg.pc ] );
+        g_profileBranch = ( 0 != length );
+        g_profileFallThrough = (uint16_t) ( reg.pc + length );
         g_profileLastPC = reg.pc;
         g_profileLastCycles = cycles;
     }

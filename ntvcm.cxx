@@ -3297,7 +3297,7 @@ void help()
 #endif
     printf( "  -d        don't clear the display on exit when in 80x24 mode.\n" );
     printf( "  -f:<file> specify an input file containing keystrokes.\n" );
-    printf( "  -g:<file> write a per-PC execution-count profile (CSV) at exit.\n" );
+    printf( "  -g:<file> write a per-PC profile (CSV) of cycles, executions and taken branches at exit.\n" );
     printf( "  -h        don't clear the h register after bdos calls.\n" );
     printf( "              (Andre Adrian's Sargon chess app requies -h)\n" );
     printf( "              (HiSoft C v3.09 fails with -h)\n" );
@@ -4150,16 +4150,19 @@ int main( int argc, char * argv[] )
         if ( pfileProfile )
         {
             const uint64_t * counts = x80_profile_counts();
+            const uint64_t * runs = x80_profile_runs();
+            const uint64_t * taken = x80_profile_taken();
             if ( 0 != counts )
             {
                 FILE * fp = fopen( pfileProfile, "w" );
                 if ( 0 != fp )
                 {
                     uint32_t addr;
-                    fprintf( fp, "pc,count,asm\n" );
+                    fprintf( fp, "pc,count,runs,taken,asm\n" );
                     for ( addr = 0; addr < 65536; ++addr )
-                        if ( 0 != counts[ addr ] )
-                            fprintf( fp, "%u,%llu,%s\n", addr, (unsigned long long) counts[ addr ],
+                        if ( 0 != counts[ addr ] || 0 != runs[ addr ] )
+                            fprintf( fp, "%u,%llu,%llu,%llu,%s\n", addr, (unsigned long long) counts[ addr ],
+                                     (unsigned long long) runs[ addr ], (unsigned long long) taken[ addr ],
                                      x80_render_operation( (uint16_t) addr ) );
                     fclose( fp );
                 }
