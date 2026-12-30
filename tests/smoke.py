@@ -7,6 +7,7 @@
 Checks (they run at the same time; results print in this order):
   cpu       8080 and Z80 exercisers (tests/README.md, z80test/README.md): TST8080, 8080PRE, TEST,
             CPUTEST in both modes, 8080EX1, zexdoc and zexall, output compared to baselines
+  console   delayed wrapping at the right margin in a private Windows console
   timing    Z80 cycle counts: tests/cyclecheck.py and the tests/timing programs
   flags     tests/flagcheck.py and tests/aluflagcheck.py (exhaustive 8080 and Z80 ALU flags)
   disasm    the 8080 and Z80 disassembler against a golden listing, when a C++ compiler is available
@@ -264,7 +265,21 @@ def check_int80(update, work):
     return tool_check(['-m', 'unittest', *INT80_QUICK], cwd=ROOT / 'int80')
 
 
-CHECKS = [('cpu', check_cpu), ('timing', check_timing), ('flags', check_flags), ('disasm', check_disasm),
+def check_console(update, work):
+    if os.name != 'nt':
+        return 'SKIP: Windows console only'
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = 0
+    result = subprocess.run([sys.executable, str(TESTS / 'check_wrap.py'), str(EMU)],
+                            cwd=work, creationflags=subprocess.CREATE_NEW_CONSOLE,
+                            startupinfo=startup, timeout=30)
+    if result.returncode:
+        raise Failure('Windows console wrap or mode restoration failed')
+    return 'right margin and console mode restoration'
+
+
+CHECKS = [('cpu', check_cpu), ('console', check_console), ('timing', check_timing), ('flags', check_flags), ('disasm', check_disasm),
           ('plm80', check_plm80), ('mac80', check_mac80), ('int80', check_int80)]
 
 
