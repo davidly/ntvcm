@@ -35,14 +35,21 @@ static bool smokePoll(SDL_Window *window, SDL_Event *out) {
     if (elapsed>8000) {
         const char *steps[]={"initial window","fullscreen","window restoration",
                              "hidden keyboard","visible keyboard","Shift","K","guest exit"};
-        fprintf(stderr,"Timed out waiting for %s\n",steps[stage]);
+        int actualW,actualH;
+        SDL_GetWindowSize(window,&actualW,&actualH);
+        fprintf(stderr,"Timed out waiting for %s (%dx%d, initial %dx%d, flags %x)\n",
+                steps[stage],actualW,actualH,width,height,SDL_GetWindowFlags(window));
         out->type=SDL_QUIT;
         return true;
     }
     if (stage==guest || elapsed<400) return false;
 
-    int w,h;
+    int w,h,lw,lh;
     SDL_GetWindowSize(window,&w,&h);
+    SDL_RenderGetLogicalSize(SDL_GetRenderer(window),&lw,&lh);
+    if (lw!=CRT::width || lh!=(stage==hidden ? CRT::height : KayproKeyboard::total)) return false;
+    // Cocoa can round the restored window dimensions by one point.
+    bool restoredSize=SDL_abs(w-width)<=1 && SDL_abs(h-height)<=1;
     bool full=SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN;
     if (stage==initial) {
         if (full || w<=0 || h<=0) return false;
@@ -53,7 +60,7 @@ static bool smokePoll(SDL_Window *window, SDL_Event *out) {
         if (!full || (w==width && h==height)) return false;
     } else if (stage==hidden) {
         if (full || (w==width && h==height)) return false;
-    } else if (full || w!=width || h!=height) return false;
+    } else if (full || !restoredSize) return false;
 
     SDL_Event event{};
     if (stage==shown) {
