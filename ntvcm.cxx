@@ -3244,14 +3244,14 @@ uint8_t x80_invoke_hook()
             // any single item can only be of size 2048 when rendered by fetch_rss_item
 
             uint16_t * poffsets = (uint16_t *) ( memory + reg.D() );
-            char * afeeds[ 10 ];
+            char * afeeds[ 10 + 1 ]; // reserve the null terminator
             size_t count;
-            for ( count = 0; 0 != poffsets[ count ] && count < _countof( afeeds ); count++ )
+            for ( count = 0; count + 1 < _countof( afeeds ) && 0 != poffsets[ count ]; count++ )
                 afeeds[ count ] = (char *) ( memory + poffsets[ count ] );
             afeeds[ count ] = 0;
 
             size_t result = g_rssFeed.load_rss_feeds( afeeds, 2048 );
-            tracer.Trace( "  found %zd items in %zd feeds feeds\n", result, count );
+            tracer.Trace( "  found %zd items in %zd feeds\n", result, count );
             reg.SetH( (uint16_t) result );
             break;
         }

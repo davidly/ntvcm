@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <codecvt>
 #include <locale>
-#include <random>
+#include <utility>
 
 #define USE_DEBUG_FILES false
 
@@ -66,7 +66,6 @@ class CRssFeed
             string description;
         };
 
-        std::mutex mtx; // protect rssItems from multiple writers
         vector <RSSItem> rssItems;
 
         // strcpy is not guaranteed to work if portions of the strings overlap
@@ -109,12 +108,15 @@ class CRssFeed
             {
                 *pslash = 0;
                 httplib::Client cli( feedname.data() );
+                cli.set_connection_timeout( 10, 0 );
+                cli.set_read_timeout( 20, 0 );
                 const char * pslash2 = strchr( strUrl.c_str() + 8, '/' );
                 if ( pslash2 )
                 {
                     auto res = cli.Get( pslash2 );
-                    response = res->body;
-                 }
+                    if ( res && res->status == 200 )
+                        response = std::move( res->body );
+                }
             }
 #else
             XIHandle xhI( InternetOpenA( "djl_rssrdr", INTERNET_OPEN_TYPE_PRECONFIG, 0, 0, 0 ) );
@@ -161,9 +163,9 @@ class CRssFeed
             {
                 uint8_t x = (uint8_t) p[0];
                 uint8_t one = (uint8_t) p[1];
-                uint8_t two = (uint8_t) p[2];
+                uint8_t two = one ? (uint8_t) p[2] : 0;
         
-                if ( 0xe2 == x && 0x80 == one)
+                if ( 0xe2 == x && 0x80 == one && two )
                 {
                     if ( 0x93 == two || 0x94 == two )
                         *p = '-';
@@ -179,12 +181,12 @@ class CRssFeed
         
                     overlapping_strcpy( p + 1, p + 3 );
                 }
-                else if ( 0xc2 == x || 0xc5 == x )
+                else if ( one && ( 0xc2 == x || 0xc5 == x ) )
                 {
                     *p = ' ';
                     overlapping_strcpy( p + 1, p + 2 );
                 }
-                else if ( 0xc3 == x ) // https://www.utf8-chartable.de/unicode-utf8-table.pl?start=128&number=128&names=-&utf8=0x
+                else if ( one && 0xc3 == x ) // https://www.utf8-chartable.de/unicode-utf8-table.pl?start=128&number=128&names=-&utf8=0x
                 {
                     if ( one >= 0x80 && one <= 0x85 )
                         *p = 'A';
@@ -335,139 +337,129 @@ class CRssFeed
             replace_string( p, "&amp;", "&" );
             replace_string( p, "&apos;", "'" );
 
+            replace_string( p, "&quot;", "\"" );
+            replace_string( p, "&#39;", "'" );
+            replace_string( p, "&nbsp;", " " );
             replace_string( p, ".</p>", ". " );
             replace_string( p, "</p>", ". " );
             remove_tags( p );
         } //make_ascii_string
         
-        void parse_items( string response, const size_t max_item_size )
+        // Keep the channel title for feeds we don't recognize.
+        static string publisher( const string & url, const string & channel )
         {
-            // Don't use an xml parser to reduce dependencies. this code assumes reasonably well-formed RSS.
-
-            const char * p = response.c_str();
-            vector<char> buf( 4096 );
-        
-            const char * pchannel = strstr( p, "<channel>" );
-            if ( !pchannel )
-                return;
-        
-            const char * pchannel_title = strstr( pchannel, "<title>" );
-            if ( !pchannel_title )
-                return;
-        
-            const char * pchannel_endtitle = strstr( pchannel_title, "</title>" );
-            if ( !pchannel_endtitle )
-                return;
-        
-            size_t channel_title_len = pchannel_endtitle - pchannel_title - 7;
-            if ( channel_title_len >= buf.size() )
-                return;
-        
-            memcpy( buf.data(), pchannel_title + 7, channel_title_len );
-            buf[ channel_title_len ] = 0;
-        
-            make_ascii_string( buf.data() );
-            string channel_title( buf.data() );
-        
-            do
+            const struct { const char * prefix; const char * name; } publishers[] =
             {
-                const char * pitem = strstr( p, "<item>" );
-                if ( !pitem )
-                    break;
-        
-                const char * ptitle = strstr( pitem, "<title>" );
-                if ( !ptitle )
-                    break;
-        
-                const char * pendtitle = strstr( ptitle, "</title>" );
-                if ( !pendtitle )
-                    return;
-        
-                RSSItem item;
-                item.feed = channel_title;
-        
-                size_t len = pendtitle - ptitle - 7;
-                if ( len < buf.size() )
-                {
-                    memcpy( buf.data(), ptitle + 7, len );
-                    buf[ len ] = 0;
-                    make_ascii_string( buf.data() );
-                    item.title = buf.data();
-                }
-                else
-                {
-                    tracer.Trace( "title is too long: %zd\n", len );
-                    p = pendtitle;
-                    continue;
-                }
-        
-                const char * pdescription = strstr( pendtitle, "<description>" );
-                if ( pdescription )
-                {
-                    const char * penddescription = strstr( pdescription, "</description>" );
-                    if ( !penddescription )
-                        return;
-        
-                    len = penddescription - pdescription - 13;
-                    if ( len < buf.size() )
-                    {
-                        memcpy( buf.data(), pdescription + 13, len );
-                        buf[ len ] = 0;
-                        make_ascii_string( buf.data() );
-                        item.description = buf.data();
-                    }
-                    else
-                    {
-                        tracer.Trace( "description is too long: %zd\n", len );
-                        p = penddescription;
-                        continue;
-                    }
-        
-                    p = penddescription;
-        
-                    if ( ( item.feed.length() + item.title.length() + item.description.length() + 3 ) <= max_item_size )
-                    {
-                        lock_guard<mutex> lock( mtx );
-                        rssItems.push_back( item );
-                    }
-                    else
-                        tracer.Trace( "item is too long for buffer, ignoring\n" );
-                }
-                else
-                    p = pendtitle;
-            } while ( true );
-        } //parse_items
-        
-    public:
-        CRssFeed() {}
-        ~CRssFeed() { clear(); }
-        void clear() { rssItems.clear(); }
-    
-        size_t load_rss_feeds( char * feedv[10], const size_t max_item_size )
+                { "https://rss.nytimes.com/", "The New York Times" },
+                { "https://www.theguardian.com/", "The Guardian" },
+                { "https://feeds.washingtonpost.com/", "The Washington Post" },
+                { "https://feeds.npr.org/", "NPR" },
+                { "https://news.google.com/rss/search?q=site:www.cnn.com+", "CNN" },
+                { "https://news.google.com/rss/search?q=site:www.seattletimes.com+", "The Seattle Times" },
+                { "https://news.google.com/rss/search?q=site:www.ms.now+", "MS NOW" }
+            };
+            for ( const auto & entry : publishers )
+                if ( 0 == url.find( entry.prefix ) )
+                    return entry.name;
+            return channel;
+        }
+
+        static string field( const string & xml, size_t start, size_t end, const char * open, const char * close )
         {
-            rssItems.clear();
+            size_t pos = xml.find( open, start );
+            if ( pos >= end )
+                return "";
+            pos += strlen( open );
+            size_t stop = xml.find( close, pos );
+            if ( stop >= end || stop == pos || stop - pos >= 4096 )
+                return "";
 
-            // get the count in a separate loop so OMP can work with a simple for loop
+            vector<char> text( xml.begin() + pos, xml.begin() + stop );
+            text.push_back( 0 );
+            make_ascii_string( text.data() );
+            // CP/M readers count one byte per column. Drop any remaining UTF-8
+            // bytes and fold embedded line breaks and tabs into spaces.
+            string result;
+            bool space = false;
+            for ( const unsigned char * p = (const unsigned char *) text.data(); *p; ++p )
+            {
+                if ( *p <= ' ' )
+                    space = !result.empty();
+                else if ( *p < 127 )
+                {
+                    if ( space )
+                        result += ' ';
+                    result += *p;
+                    space = false;
+                }
+            }
+            return result;
+        }
 
+        static void parse_items( const string & url, const string & xml, size_t max_item_size, vector<RSSItem> & items )
+        {
+            size_t channel = xml.find( "<channel>" );
+            if ( channel == string::npos )
+                return;
+            size_t pos = xml.find( "<item>", channel );
+            string name = publisher( url, field( xml, channel, pos, "<title>", "</title>" ) );
+            bool google = 0 == url.find( "https://news.google.com/rss/" );
+
+            while ( pos != string::npos )
+            {
+                size_t end = xml.find( "</item>", pos );
+                if ( end == string::npos )
+                    break;
+                RSSItem item;
+                item.feed = name;
+                item.title = field( xml, pos, end, "<title>", "</title>" );
+                if ( google )
+                {
+                    // Google News repeats the linked headline as the description.
+                    string suffix = " - " + name;
+                    size_t n = item.title.size();
+                    if ( n >= suffix.size() && 0 == item.title.compare( n - suffix.size(), suffix.size(), suffix ) )
+                        item.title.resize( n - suffix.size() );
+                }
+                else
+                    item.description = field( xml, pos, end, "<description>", "</description>" );
+
+                if ( !item.title.empty() && item.feed.size() + item.title.size() + item.description.size() + 3 <= max_item_size )
+                    items.push_back( std::move( item ) );
+                pos = xml.find( "<item>", end );
+            }
+        }
+
+    public:
+        void clear() { rssItems.clear(); }
+
+        size_t load_rss_feeds( char * const * feedv, const size_t max_item_size )
+        {
+            clear();
             int count = 0;
-            for ( size_t feed_item = 0; ( 0 != feedv[ feed_item ] ); feed_item++ )
+            while ( feedv[count] )
                 count++;
 
-            // use OMP to run all http get requests in parallel
-
+            // Each request owns a separate list. Completion order never changes the rotation.
+            vector<vector<RSSItem>> feeds( count );
             #pragma omp parallel for
-            for ( int feed_item = 0; feed_item < count; feed_item++ )
-            {
-                string response = load_feed( feedv[ feed_item ] );
-                parse_items( response, max_item_size );
-            }
+            for ( int i = 0; i < count; i++ )
+                parse_items( feedv[i], load_feed( feedv[i] ), max_item_size, feeds[i] );
 
-            std::random_device rd;
-            std::mt19937 g(rd());
-            std::shuffle( rssItems.begin(), rssItems.end(), g );
+            size_t rounds = 0;
+            for ( int i = 0; i < count; i++ )
+            {
+                tracer.Trace( "RSS: %zd items from %s\n", feeds[i].size(), feedv[i] );
+                if ( feeds[i].size() > rounds )
+                    rounds = feeds[i].size();
+            }
+            for ( size_t round = 0; round < rounds; round++ )
+                for ( auto & feed : feeds )
+                    if ( round < feed.size() )
+                        rssItems.push_back( std::move( feed[round] ) );
             return rssItems.size();
         } //load_rss_feeds
-        
+
         bool fetch_rss_item( int i, char * item_buf, const size_t buffer_size )
         {
             // fill the buffer with 3 null-terminated strings for feed, title, and description
