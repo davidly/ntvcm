@@ -1,296 +1,299 @@
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+// One SDL window and one embedded CP/M machine, driven by the CPU loop.
+#define SDL_MAIN_HANDLED
+#include <SDL.h>
+#include <vterm.h>
+#include <cstdarg>
+#include <cstring>
 #include <cstdio>
+#include <memory>
 #include <string>
-#include "crt.hxx"
+#include "host.hxx"
+#include "keyboard.hxx"
+#include "font.inc"
+#ifdef KAYPRO_SMOKE
+#include "smoke.hxx"
+#endif
 
-static HANDLE input, output;
-static Screen screen{};
-static int cursor=-1;
-static const uint32_t *pixels;
-static CRT *crt;
-static constexpr wchar_t privateTitle[]=L"Local\\KayproScreen-";
-static constexpr DWORD reportSize=24*81+1;
+namespace kaypro {
+static constexpr char title[]="Kaypro II";
 
-static int error(const wchar_t *action) {
-    DWORD code=GetLastError();
-    wchar_t msg[512];
-    swprintf_s(msg,L"%s (Windows error %lu)",action,code);
-    MessageBoxW(nullptr,msg,L"Kaypro II",MB_ICONERROR);
-    return 1;
-}
-
-static bool refresh() {
-    CONSOLE_SCREEN_BUFFER_INFO info;
-    CONSOLE_CURSOR_INFO caret;
-    CHAR_INFO chars[80*24];
-    if (!GetConsoleScreenBufferInfo(output,&info) || !GetConsoleCursorInfo(output,&caret))
-        return false;
-    SHORT top=std::max<SHORT>(0,info.dwCursorPosition.Y-23);
-    SMALL_RECT rect={0,top,79,SHORT(top+23)};
-    if (!ReadConsoleOutputW(output,chars,{80,24},{0,0},&rect) ||
-        rect.Right!=79 || rect.Bottom!=top+23) return false;
-    int pos=caret.bVisible && GetTickCount64()%1000<550 ?
-        (info.dwCursorPosition.Y-top)*80+info.dwCursorPosition.X : -1;
-    bool changed=!pixels || pos!=cursor;
-    cursor=pos;
-    for (int i=0; i<80*24; ++i) {
-        WORD attr=chars[i].Attributes;
-        bool reverse=((attr&0xf0)>(attr&15)*16) != bool(attr&COMMON_LVB_REVERSE_VIDEO);
-        Cell cell={char16_t(chars[i].Char.UnicodeChar),reverse,bool(attr&COMMON_LVB_UNDERSCORE)};
-        auto& prev=screen[i];
-        if (prev.ch!=cell.ch || prev.inverse!=cell.inverse || prev.underline!=cell.underline)
-            changed=true;
-        prev=cell;
+// Handle printable text with the host keyboard layout, including dead keys.
+// Special keys and Ctrl combinations have no SDL_TEXTINPUT event.
+static std::string keyboard(const SDL_Event& e) {
+    if (e.type==SDL_TEXTINPUT) return e.text.text;
+    if (e.type!=SDL_KEYDOWN) return {};
+    auto sym=e.key.keysym.sym;
+    if (e.key.keysym.mod & KMOD_CTRL) {
+        if (sym>='a' && sym<='z') return std::string(1,char(sym-'a'+1));
+        if (sym>='[' && sym<='_') return std::string(1,char(sym-64));
+        if (sym==' ') return std::string(1,0);
     }
-    if (changed) pixels=crt->render(screen,cursor);
-    return changed;
-}
-
-static void key(UINT vk, LPARAM flags, wchar_t ch, bool down) {
-    DWORD mods=0;
-    if (GetKeyState(VK_SHIFT)<0) mods|=SHIFT_PRESSED;
-    if (GetKeyState(VK_CONTROL)<0) mods|=LEFT_CTRL_PRESSED;
-    if (GetKeyState(VK_MENU)<0) mods|=LEFT_ALT_PRESSED;
-    if (GetKeyState(VK_CAPITAL)&1) mods|=CAPSLOCK_ON;
-    if (flags & (1<<24)) mods|=ENHANCED_KEY;
-    INPUT_RECORD rec{};
-    rec.EventType=KEY_EVENT;
-    auto& k=rec.Event.KeyEvent;
-    k.bKeyDown=down;
-    k.wRepeatCount=LOWORD(flags);
-    k.wVirtualKeyCode=WORD(vk);
-    k.wVirtualScanCode=WORD((flags>>16)&255);
-    k.uChar.UnicodeChar=ch;
-    k.dwControlKeyState=mods;
-    DWORD written;
-    WriteConsoleInputW(input,&rec,1,&written);
-}
-
-static void toggleFullscreen(HWND hwnd) {
-    static WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
-    LONG_PTR style=GetWindowLongPtrW(hwnd,GWL_STYLE);
-    constexpr UINT flags=SWP_FRAMECHANGED|SWP_NOOWNERZORDER;
-    if (style & WS_OVERLAPPEDWINDOW) {
-        MONITORINFO monitor{sizeof(MONITORINFO)};
-        if (!GetWindowPlacement(hwnd,&saved) ||
-            !GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&monitor)) return;
-        const RECT& r=monitor.rcMonitor;
-        SetWindowLongPtrW(hwnd,GWL_STYLE,style & ~LONG_PTR(WS_OVERLAPPEDWINDOW));
-        SetWindowPos(hwnd,HWND_TOP,r.left,r.top,r.right-r.left,r.bottom-r.top,flags);
-    } else {
-        SetWindowLongPtrW(hwnd,GWL_STYLE,style | WS_OVERLAPPEDWINDOW);
-        SetWindowPlacement(hwnd,&saved);
-        SetWindowPos(hwnd,nullptr,0,0,0,0,flags|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER);
+    switch (sym) {
+        case SDLK_KP_ENTER: case SDLK_RETURN: return "\r";
+        case SDLK_BACKSPACE: return "\b";
+        case SDLK_ESCAPE: return "\x1b";
+        case SDLK_TAB: return "\t";
+        case SDLK_UP: return "\x05";
+        case SDLK_DOWN: return "\x18";
+        case SDLK_RIGHT: return "\x04";
+        case SDLK_LEFT: return "\x13";
+        case SDLK_PAGEUP: return "\x12";
+        case SDLK_PAGEDOWN: return "\x03";
+        case SDLK_DELETE: return "\x7f";
     }
+    return {};
 }
 
-static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-        case WM_KEYDOWN:
-            if (wp==VK_F11) {
-                if (!(lp & (1<<30))) toggleFullscreen(hwnd); // Ignore auto-repeat.
-                return 0;
-            }
-            if ((wp>=VK_PRIOR && wp<=VK_DOWN) || wp==VK_INSERT || wp==VK_DELETE ||
-                (wp>=VK_F1 && wp<=VK_F12))
-                key(UINT(wp),lp,0,true);
-            return 0;
-        case WM_CHAR:
-            key(MapVirtualKeyW((lp>>16)&255,MAPVK_VSC_TO_VK),lp,wchar_t(wp),true);
-            return 0;
-        case WM_KEYUP:
-            if (wp==VK_F11) return 0;
-            key(UINT(wp),lp,0,false);
-            return 0;
-        case WM_ERASEBKGND: return 1;
-        case WM_PAINT: {
-            PAINTSTRUCT paint;
-            HDC dc=BeginPaint(hwnd,&paint);
-            RECT rc;
-            GetClientRect(hwnd,&rc);
-            int w=std::min(rc.right,rc.bottom*4/3), h=w*3/4;
-            int x=(rc.right-w)/2,y=(rc.bottom-h)/2;
-            if (pixels && w>0 && h>0) {
-                BITMAPINFO bmi{};
-                bmi.bmiHeader={sizeof(BITMAPINFOHEADER),CRT::width,-CRT::height,1,32,BI_RGB};
-                SetStretchBltMode(dc,HALFTONE);
-                SetBrushOrgEx(dc,0,0,nullptr);
-                StretchDIBits(dc,x,y,w,h,0,0,CRT::width,CRT::height,pixels,&bmi,DIB_RGB_COLORS,SRCCOPY);
-                ExcludeClipRect(dc,x,y,x+w,y+h);
-            }
-            FillRect(dc,&rc,(HBRUSH)GetStockObject(BLACK_BRUSH));
-            EndPaint(hwnd,&paint);
-            return 0;
-        }
-        case WM_DESTROY: PostQuitMessage(0); return 0;
+struct Terminal {
+    static constexpr int rows=24;
+    bool visible=true, dirty=true;
+    VTerm *vt;
+    VTermScreen *screen;
+    VTermScreenCallbacks callbacks{};
+    std::string pending;
+
+    Terminal() : vt(vterm_new(rows,80)) {
+        vterm_set_utf8(vt,1);
+        screen=vterm_obtain_screen(vt);
+        callbacks.settermprop=[](VTermProp prop,VTermValue *value,void *ctx) {
+            if (prop==VTERM_PROP_CURSORVISIBLE)
+                static_cast<Terminal*>(ctx)->visible=value->boolean;
+            return 1;
+        };
+        vterm_screen_set_callbacks(screen,&callbacks,this);
+        vterm_screen_enable_altscreen(screen,1);
+        vterm_screen_reset(screen,1);
     }
-    return DefWindowProcW(hwnd,msg,wp,lp);
-}
 
-static bool start(const std::wstring& path, std::wstring cmd, PROCESS_INFORMATION& pi,
-                  wchar_t *title=nullptr) {
-    STARTUPINFOW si{};
-    si.cb=sizeof(si);
-    if (title) {
-        si.lpTitle=title;
-        si.dwFlags=STARTF_USECOUNTCHARS;
-        si.dwXCountChars=80;
-        si.dwYCountChars=24;
+    ~Terminal() { vterm_free(vt); }
+
+    void feed(const char *data,size_t len) {
+        vterm_input_write(vt,data,len);
+        dirty=true;
     }
-    if (!CreateProcessW(path.c_str(),cmd.data(),nullptr,nullptr,FALSE,
-                        title ? CREATE_NO_WINDOW : 0,nullptr,nullptr,&si,&pi)) return false;
-    CloseHandle(pi.hThread);
-    return true;
-}
 
-static int waitFor(PROCESS_INFORMATION& pi) {
-    WaitForSingleObject(pi.hProcess,INFINITE);
-    DWORD result=1;
-    GetExitCodeProcess(pi.hProcess,&result);
-    CloseHandle(pi.hProcess);
-    return int(result);
-}
-
-// The private console disappears on exit. Preserve diagnostics, -p reports
-// and short-lived programs' final text for an interactive caller.
-static void saveFinalText(const wchar_t *name) {
-    std::wstring text;
-    for (SHORT row=0; row<24; ++row) {
-        wchar_t line[80];
-        DWORD count=0;
-        if (!ReadConsoleOutputCharacterW(output,line,80,{0,row},&count)) break;
-        while (count && line[count-1]==L' ') --count;
-        text.append(line,count);
-        text+=L"\n";
+    int cursor() const {
+        if (!visible || SDL_GetTicks()%540>=270) return -1;
+        VTermPos pos{};
+        vterm_state_get_cursorpos(vterm_obtain_state(vt),&pos);
+        return pos.row*80+pos.col;
     }
-    size_t end=text.find_last_not_of(L"\r\n");
-    if (end==std::wstring::npos) return;
-    text.resize(end+1);
-    text+=L"\n";
-    HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,name);
-    if (!mapping) return;
-    auto dest=static_cast<wchar_t*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,0));
-    if (dest) {
-        wcscpy_s(dest,reportSize,text.c_str());
-        UnmapViewOfFile(dest);
-    }
-    CloseHandle(mapping);
-}
 
-static int run(const std::wstring& emulator,const std::wstring& command, bool performance, const wchar_t *name) {
-    SetProcessDPIAware();
-    input=GetStdHandle(STD_INPUT_HANDLE);
-    output=GetStdHandle(STD_OUTPUT_HANDLE);
-    CONSOLE_SCREEN_BUFFER_INFOEX info{};
-    info.cbSize=sizeof(info);
-    if (!GetConsoleScreenBufferInfoEx(output,&info)) return error(L"Cannot open private console");
-    info.dwSize=info.dwMaximumWindowSize={80,24};
-    info.srWindow={0,0,80,24};
-    info.wAttributes=7;
-    SetConsoleScreenBufferInfoEx(output,&info);
-    SMALL_RECT full={0,0,79,23};
-    SetConsoleWindowInfo(output,TRUE,&full);
-    SetConsoleScreenBufferSize(output,{80,24});
-    if (!GetConsoleScreenBufferInfoEx(output,&info) || info.dwSize.X!=80 || info.dwSize.Y!=24)
-        return error(L"Cannot set private console to 80 x 24");
-    SetConsoleOutputCP(437);
-    SetConsoleCP(437);
-    SetConsoleMode(output,ENABLE_PROCESSED_OUTPUT|ENABLE_WRAP_AT_EOL_OUTPUT|
-                          ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-    HINSTANCE instance=GetModuleHandleW(nullptr);
-    auto resource=FindResourceW(instance,MAKEINTRESOURCEW(101),RT_RCDATA);
-    auto font=static_cast<const uint8_t*>(LockResource(LoadResource(instance,resource)));
-    if (!font || SizeofResource(instance,resource)!=2048) return error(L"Missing character ROM");
-    CRT display(font);
-    crt=&display;
-    WNDCLASSW wc{};
-    wc.hInstance=instance;
-    wc.lpfnWndProc=windowProc;
-    wc.lpszClassName=L"KayproCRT";
-    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    wc.style=CS_HREDRAW|CS_VREDRAW;
-    if (!RegisterClassW(&wc)) return error(L"Cannot register window");
-    RECT area{};
-    SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
-    int scale=std::min({320L,(area.right-area.left)*9/40,(area.bottom-area.top)*9/30});
-    RECT rect={0,0,4*scale,3*scale};
-    AdjustWindowRect(&rect,WS_OVERLAPPEDWINDOW,FALSE);
-    HWND hwnd=CreateWindowW(wc.lpszClassName,L"Kaypro II",WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,
-        nullptr,nullptr,instance,nullptr);
-    if (!hwnd) return error(L"Cannot create CRT window");
-    PROCESS_INFORMATION child{};
-    if (!start(emulator,command,child)) return error(L"Cannot launch ntvcm.exe");
-    ULONGLONG started=GetTickCount64();
-    ShowWindow(hwnd,SW_SHOW);
-    bool done=false;
-    while (!done) {
-        if (WaitForSingleObject(child.hProcess,0)==WAIT_OBJECT_0) break;
-        if (refresh()) InvalidateRect(hwnd,nullptr,FALSE);
-        MsgWaitForMultipleObjects(1,&child.hProcess,FALSE,25,QS_ALLINPUT);
-        MSG msg;
-        while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
-            if (msg.message==WM_QUIT) { done=true; break; }
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+    void report() const {
+        std::string text(80*rows*6,' ');
+        text.resize(vterm_screen_get_text(screen,text.data(),text.size(),{0,rows,0,80}));
+        auto last=text.find_last_not_of(" \r\n");
+        if (last!=std::string::npos) {
+            text.resize(last+1);
+            puts(text.c_str());
         }
     }
-    if (done) TerminateProcess(child.hProcess,1);
-    int result=waitFor(child);
-    if (!done && (performance || result || GetTickCount64()-started<500)) saveFinalText(name);
-    return result;
+};
+
+struct Host {
+    Terminal term;
+    KayproKeyboard panel;
+    CRT crt{font};
+    Screen cells{};
+    SDL_Rect area{0,0,1024,768};
+    SDL_Window *window=nullptr;
+    SDL_Renderer *renderer=nullptr;
+    SDL_Texture *texture=nullptr,*keys=nullptr;
+    int savedWidth=0,savedHeight=0,lastCursor=-2;
+    bool running=true,paint=true;
+    Uint32 lastPoll=0,started=0;
+
+    ~Host() {
+        SDL_DestroyTexture(keys);
+        SDL_DestroyTexture(texture);
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+    }
+
+    bool init() {
+        SDL_SetMainReady();
+        if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)) return false;
+        SDL_GetDisplayUsableBounds(0,&area);
+        int w=panel.fitWidth(area.w,area.h);
+        window=SDL_CreateWindow(title,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
+            w,w*panel.viewHeight()/CRT::width,SDL_WINDOW_RESIZABLE|SDL_WINDOW_ALLOW_HIGHDPI);
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"linear");
+        renderer=window ? SDL_CreateRenderer(window,-1,0) : nullptr;
+        texture=renderer ? SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB888,
+            SDL_TEXTUREACCESS_STREAMING,CRT::width,CRT::height) : nullptr;
+        keys=texture ? SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB888,
+            SDL_TEXTUREACCESS_STREAMING,CRT::width,KayproKeyboard::height) : nullptr;
+        if (!keys || SDL_RenderSetLogicalSize(renderer,CRT::width,panel.viewHeight())) return false;
+        SDL_StartTextInput();
+        started=SDL_GetTicks();
+        return true;
+    }
+
+    bool update() {
+        if (!running) return false;
+        Uint32 now=SDL_GetTicks();
+        if (now-lastPoll<8) return true;
+        lastPoll=now;
+        SDL_Event e;
+#ifdef KAYPRO_SMOKE
+        while (smokePoll(window,&e)) {
+#else
+        while (SDL_PollEvent(&e)) {
+#endif
+            if (e.type==SDL_QUIT) return running=false;
+            if (e.type==SDL_WINDOWEVENT) {
+                if (e.window.event==SDL_WINDOWEVENT_FOCUS_LOST) panel.reset();
+                paint=true;
+            }
+            if (e.type==SDL_MOUSEBUTTONDOWN && e.button.button==SDL_BUTTON_LEFT) {
+                // SDL maps mouse coordinates through the logical viewport.
+                int c=panel.press(e.button.x,e.button.y);
+                if (c>=0) term.pending+=char(c);
+                paint=true;
+            }
+            if (e.type==SDL_MOUSEBUTTONUP && e.button.button==SDL_BUTTON_LEFT) {
+                panel.release();
+                paint=true;
+            }
+            if (e.type==SDL_KEYDOWN && e.key.keysym.sym==SDLK_F10 && !e.key.repeat) {
+                panel.toggle();
+                SDL_RenderSetLogicalSize(renderer,CRT::width,panel.viewHeight());
+                if (!(SDL_GetWindowFlags(window)&(SDL_WINDOW_FULLSCREEN|SDL_WINDOW_MAXIMIZED))) {
+                    SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(window),&area);
+                    int w=panel.fitWidth(area.w,area.h);
+                    SDL_SetWindowSize(window,w,w*panel.viewHeight()/CRT::width);
+                }
+                paint=true;
+            }
+            if ((e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) && e.key.keysym.sym==SDLK_F11) {
+                if (e.type==SDL_KEYDOWN && !e.key.repeat) {
+                    bool full=SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN;
+                    if (!full) SDL_GetWindowSize(window,&savedWidth,&savedHeight);
+                    if (SDL_SetWindowFullscreen(window,full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP))
+                        fprintf(stderr,"Fullscreen: %s\n",SDL_GetError());
+                    else if (full && savedWidth && !(SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED))
+                        // Bare X11 servers may leave the window at desktop size.
+                        SDL_SetWindowSize(window,savedWidth,savedHeight);
+                    paint=true;
+                }
+            } else term.pending+=keyboard(e);
+        }
+        int cursor=term.cursor();
+        if (term.dirty || cursor!=lastCursor) {
+            if (term.dirty) {
+                vterm_screen_flush_damage(term.screen);
+                for (int i=0;i<term.rows*80;++i) {
+                    VTermScreenCell cell{};
+                    vterm_screen_get_cell(term.screen,{i/80,i%80},&cell);
+                    cells[i]={char16_t(cell.chars[0] ? cell.chars[0] : ' '),
+                              bool(cell.attrs.reverse),bool(cell.attrs.underline)};
+                }
+                term.dirty=false;
+            }
+            SDL_UpdateTexture(texture,nullptr,crt.render(cells,cursor),CRT::width*4);
+            lastCursor=cursor;
+            paint=true;
+        }
+        if (paint) {
+            SDL_RenderClear(renderer);
+            SDL_Rect display{0,0,CRT::width,CRT::height};
+            SDL_RenderCopy(renderer,texture,nullptr,&display);
+            if (panel.visible) {
+                SDL_Rect deck{0,CRT::height,CRT::width,KayproKeyboard::height};
+                SDL_UpdateTexture(keys,nullptr,panel.render(font),CRT::width*4);
+                SDL_RenderCopy(renderer,keys,nullptr,&deck);
+            }
+            SDL_RenderPresent(renderer);
+            paint=false;
+        }
+        return true;
+    }
+};
+
+static std::unique_ptr<Host> host;
+
+bool open() {
+    host=std::make_unique<Host>();
+    if (host->init()) return true;
+    fprintf(stderr,"%s: %s\n",title,SDL_GetError());
+    host.reset();
+    return false;
 }
 
-int wmain(int argc,wchar_t **argv) {
-    wchar_t filename[32768];
-    if (!GetModuleFileNameW(nullptr,filename,32768)) return error(L"Cannot locate kaypro.exe");
-    std::wstring dir(filename);
-    dir.resize(dir.find_last_of(L'\\')+1);
-    std::wstring emulator=dir+L"ntvcm.exe";
-    if (GetFileAttributesW(emulator.c_str())==INVALID_FILE_ATTRIBUTES)
-        emulator=dir+L"..\\ntvcm.exe";
+bool pump() { return host->update(); }
+bool ready() { return !host->term.pending.empty(); }
 
-    // Keep the original tail, including empty arguments and embedded quotes.
-    const wchar_t *tail=GetCommandLineW();
-    bool quoted=false;
-    while (*tail && (quoted || (*tail!=L' ' && *tail!=L'\t'))) {
-        if (*tail==L'"') quoted=!quoted;
-        ++tail;
+int read() {
+    while (!ready()) {
+        if (!pump()) return EOF;
+        if (!ready()) SDL_Delay(2);
     }
-    std::wstring command=L"\""+emulator+L"\""+tail;
-    STARTUPINFOW si{};
-    GetStartupInfoW(&si);
-    if (si.lpTitle && !wcsncmp(si.lpTitle,privateTitle,wcslen(privateTitle))) {
-        bool performance=false;
-        for (int i=1; i<argc && (argv[i][0]=='-' || argv[i][0]=='/'); ++i)
-            if (!wcscmp(argv[i]+1,L"p")) performance=true;
-        return run(emulator,command,performance,si.lpTitle);
-    }
-
-    // A console-subsystem process started with CREATE_NO_WINDOW gets a real,
-    // invisible console. Its child shares that console, never the caller's.
-    bool help=argc==1 || ((argv[1][0]=='-' || argv[1][0]=='/') &&
-              (!wcscmp(argv[1]+1,L"?") || !wcscmp(argv[1]+1,L"V")));
-    PROCESS_INFORMATION pi{};
-    if (help) {
-        if (!start(emulator,command,pi)) return error(L"Cannot launch ntvcm.exe");
-        return waitFor(pi);
-    }
-    // Use the private console title to identify the return buffer without
-    // consuming any command-line arguments or inheriting standard handles.
-    std::wstring name=privateTitle+std::to_wstring(GetCurrentProcessId());
-    HANDLE mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,
-                                      reportSize*sizeof(wchar_t),name.c_str());
-    if (!mapping || GetLastError()==ERROR_ALREADY_EXISTS) return error(L"Cannot create output buffer");
-    if (!start(filename,GetCommandLineW(),pi,name.data())) return error(L"Cannot start Kaypro II");
-    int result=waitFor(pi);
-    auto text=static_cast<const wchar_t*>(MapViewOfFile(mapping,FILE_MAP_READ,0,0,0));
-    if (text) {
-        wprintf(L"%.*ls",int(reportSize),text);
-        UnmapViewOfFile(text);
-    }
-    CloseHandle(mapping);
-    return result;
+    auto& pending=host->term.pending;
+    unsigned char c=pending.front();
+    pending.erase(0,1);
+    return c;
 }
+
+void wait(unsigned ms) {
+    Uint32 start=SDL_GetTicks();
+    while (pump()) {
+        Uint32 elapsed=SDL_GetTicks()-start;
+        if (elapsed>=ms) break;
+        SDL_Delay(std::min(8u,ms-elapsed));
+    }
+}
+
+// Pump events during simulated clock delays, even at very low clock rates.
+void throttle(uint64_t cycles,uint64_t hz) {
+    uint64_t target=cycles*1000/hz;
+    Uint32 elapsed=SDL_GetTicks()-host->started;
+    if (target>elapsed) wait(unsigned(target-elapsed));
+}
+
+void write(unsigned char c) {
+    // ntvcm -k emits CP437 line art. libvterm expects UTF-8.
+    const char *glyph=nullptr;
+    switch (c) {
+        case 0xcd: glyph="═"; break;
+        case 0xba: glyph="║"; break;
+        case 0xc9: glyph="╔"; break;
+        case 0xbb: glyph="╗"; break;
+        case 0xc8: glyph="╚"; break;
+        case 0xbc: glyph="╝"; break;
+        case 0xdf: glyph="▀"; break;
+        case 0xdb: glyph="█"; break;
+        case 0xdc: glyph="▄"; break;
+    }
+    if (glyph) host->term.feed(glyph,strlen(glyph));
+    else {
+        char byte=c<128 ? char(c) : '?';
+        host->term.feed(&byte,1);
+    }
+}
+
+// Only translated terminal sequences and BDOS line editing use this path.
+// Emulator diagnostics and performance counters still go to stdout.
+void print(const char *format,...) {
+    char buf[64];
+    va_list args;
+    va_start(args,format);
+    int n=vsnprintf(buf,sizeof buf,format,args);
+    va_end(args);
+    if (n>0 && n<int(sizeof buf)) {
+        if (buf[n-1]=='\n') {
+            buf[n-1]='\r';
+            buf[n++]='\n';
+        }
+        host->term.feed(buf,size_t(n));
+    }
+}
+
+bool close(bool report) {
+    bool finished=host->running;
+    if (finished && (report || SDL_GetTicks()-host->started<500))
+        host->term.report();
+    host.reset();
+    return finished;
+}
+} // namespace kaypro

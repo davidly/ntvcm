@@ -47,7 +47,14 @@
 
 #include <djl_os.hxx>
 #include <djltrace.hxx>
+#ifdef NTVCM_KAYPRO
+#include <chrono>
+#include "kaypro/host.hxx"
+#define console_printf kaypro::print
+#else
 #include <djl_con.hxx>
+#define console_printf printf
+#endif
 #include <djl_cycle.hxx>
 
 #define FILENAME   "ntvcm"
@@ -256,7 +263,9 @@ struct DiskParameterBlock // for BDOS 31. https://www.seasip.info/Cpm/format22.h
 #pragma pack(pop)
 
 CDJLTrace tracer;
+#ifndef NTVCM_KAYPRO
 ConsoleConfiguration g_consoleConfig;
+#endif
 
 static bool g_haltExecuted = false;
 static bool g_emulationEnded = false;
@@ -717,7 +726,9 @@ const char * low_address_names[] =
 void x80_hard_exit( const char * pcerror, uint8_t arg1, uint8_t arg2 )
 {
     //dump_memory( "ntvcm_hard_exit.dmp" );
+#ifndef NTVCM_KAYPRO
     g_consoleConfig.RestoreConsole( false );
+#endif
 
     tracer.Trace( pcerror, arg1, arg2 );
     printf( pcerror, arg1, arg2 );
@@ -895,7 +906,7 @@ const char * get_bios_function( uint16_t id )
 
 char kaypro_to_cp437( uint8_t c )
 {
-#if defined( _MSC_VER ) || defined( WATCOMDOS )
+#if defined( _MSC_VER ) || defined( WATCOMDOS ) || defined( NTVCM_KAYPRO )
 
     #pragma warning(disable: 4310)
 
@@ -1229,6 +1240,9 @@ void match_vt100( char * pc, size_t len )
 
 void send_character( uint8_t c )
 {
+#ifdef NTVCM_KAYPRO
+    kaypro::write( c );
+#else
     #if defined( _WIN32 ) || defined( WATCOMDOS )
         if ( 10 == c )
         {
@@ -1246,6 +1260,7 @@ void send_character( uint8_t c )
             _setmode( _fileno( stdout ), _O_TEXT ); // back in text mode
         }
     #endif
+#endif
 } //send_character
 
 // https://en.wikipedia.org/wiki/ANSI_escape_code              vt-100 in 1978, it existed at the same time as CP/M
@@ -1257,11 +1272,13 @@ void output_character( uint8_t c )
     // for terminal emulation, I only implement translations for actual sequences apps use.
     // if the output character is ESC, assume the app wants 80x24.
 
+#ifndef NTVCM_KAYPRO
     if ( 0x1b == c && !g_forceConsole && !g_consoleConfig.IsOutputEstablished() )
     {
         tracer.Trace( "  establishing 80x24\n" );
         g_consoleConfig.EstablishConsoleOutput( 80, 24 );
     }
+#endif
 
     if ( g_kayproToCP437 )
         c = kaypro_to_cp437( c );
@@ -1558,7 +1575,7 @@ void output_character( uint8_t c )
             else
             {
                 uint8_t col = c - 31;
-                printf( "\x1b[%u;%uH", s_row, col );
+                console_printf( "\x1b[%u;%uH", s_row, col );
                 tracer.Trace( "  moved cursor to %d %d\n", s_row, col );
                 s_escapedY = false;
                 s_row = 0xff;
@@ -1572,18 +1589,18 @@ void output_character( uint8_t c )
             if ( 'Y' == c )
                 s_escapedY = true;
             else if ( 'A' == c )      // cursor up
-                printf( "\x1b[1A" );
+                console_printf( "\x1b[1A" );
             else if ( 'B' == c )      // cursor down
-                printf( "\x1b[1B" );
+                console_printf( "\x1b[1B" );
             else if ( 'C' == c )      // cursor right
-                printf( "\x1b[1C" );
+                console_printf( "\x1b[1C" );
             else if ( 'D' == c )      // cursor left
-                printf( "\x1b[1D" );
+                console_printf( "\x1b[1D" );
             else if ( 'H' == c )      // cursor home
-                printf( "\x1b[1;1H" );
+                console_printf( "\x1b[1;1H" );
             else
             {
-                printf( "\x1b%c", c ); // send it out untranslated
+                console_printf( "\x1b%c", c ); // send it out untranslated
                 tracer.Trace( "  untranslated VT-52 command '%c' = %02x\n", printable( c ), c );
             }
 
@@ -1611,7 +1628,7 @@ void output_character( uint8_t c )
                 else
                 {
                     uint8_t col = c - 31;
-                    printf( "\x1b[%u;%uH", s_row, col );
+                    console_printf( "\x1b[%u;%uH", s_row, col );
                     tracer.Trace( "  moved cursor to %d %d\n", s_row, col );
                     s_escapedChar = 0;
                     s_row = 0xff;
@@ -1620,11 +1637,11 @@ void output_character( uint8_t c )
             else if ( 'B' == s_escapedChar )
             {
                 if ( '0' == c )
-                    printf( "\x1b[7m" );           // reverse video start
+                    console_printf( "\x1b[7m" );           // reverse video start
                 else if ( '1' == c )
-                    printf( "\x1b[2m" );           // half intensity start
+                    console_printf( "\x1b[2m" );           // half intensity start
                 else if ( '4' == c )
-                    printf( "\x1b[?25h" );         // cursor on
+                    console_printf( "\x1b[?25h" );         // cursor on
                 else
                     tracer.Trace( "unprocessed kaypro B escaped char %c\n", c );
                 s_escapedChar = 0;
@@ -1632,11 +1649,11 @@ void output_character( uint8_t c )
             else if ( 'C' == s_escapedChar )
             {
                 if ( '0' == c )
-                    printf( "\x1b[27m" );          // reverse video stop
+                    console_printf( "\x1b[27m" );          // reverse video stop
                 else if ( '1' == c )
-                    printf( "\x1b[22m" );          // half intensity stop
+                    console_printf( "\x1b[22m" );          // half intensity stop
                 else if ( '4' == c )
-                    printf( "\x1b[?25l" );         // cursor off
+                    console_printf( "\x1b[?25l" );         // cursor off
                 else
                     tracer.Trace( "unprocessed kaypro C escaped char %c\n", c );
                 s_escapedChar = 0;
@@ -1661,30 +1678,30 @@ void output_character( uint8_t c )
         else if ( c <= 30 || 127 == c )
         {
             if ( 8 == c ) // cursor left
-                printf( "\x1b[D" );
+                console_printf( "\x1b[D" );
             else if ( 8 == c ) // cursor right
-                printf( "\x1b[C" );
+                console_printf( "\x1b[C" );
             else if ( 10 == c ) // cursor down
-                printf( "\x1b[B" );
+                console_printf( "\x1b[B" );
             else if ( 11 == c ) // cursor up
-                printf( "\x1b[A" );
+                console_printf( "\x1b[A" );
             else if ( 12 == c ) // cursor right
-                printf( "\x1b[C" );
+                console_printf( "\x1b[C" );
             else if ( 23 == c ) // erase to end of screen
-                printf( "\x1b[J" );
+                console_printf( "\x1b[J" );
             else if ( 24 == c ) // erase to end of line
-                printf( "\x1b[K" );
+                console_printf( "\x1b[K" );
             else if ( 26 == c ) // clear screen, home cursor
             {
                 tracer.Trace( "clear screen, home cursor\n" );
-                printf( "\x1b[2J" ); // clear the screen
-                printf( "\x1b[1G" ); // cursor to top line
-                printf( "\x1b[1d" ); // cursor to left side
+                console_printf( "\x1b[2J" ); // clear the screen
+                console_printf( "\x1b[1G" ); // cursor to top line
+                console_printf( "\x1b[1d" ); // cursor to left side
             }
             else if ( 30 == c ) // home cursor
-                printf( "\x1b[H" );
+                console_printf( "\x1b[H" );
             else if ( 127 == c ) // del: back + space + back
-                printf( "\x1b[D \x1b[D" );
+                console_printf( "\x1b[D \x1b[D" );
             else
                 tracer.Trace( "ignored character in kaypro escape range: %02x\n", c );
         }
@@ -1698,6 +1715,11 @@ uint8_t map_input( uint8_t input )
 {
     uint8_t output = input;
 
+#ifdef NTVCM_KAYPRO
+    // SDL has already mapped special keys to CP/M bytes.
+    if ( g_backspaceToDel && input == 8 )
+        output = 0x7f;
+#else
 #if defined(_MSC_VER) || defined(WATCOMDOS)
     // On Windows, input is  0xe0 for standard arrow keys and 0 for keypad equivalents
     // On DOS/WATCOM, input is 0 for both cases
@@ -1782,6 +1804,7 @@ uint8_t map_input( uint8_t input )
     else if ( g_backspaceToDel && 0x08 == input )
         output = 0x7f;
 
+#endif
     return output;
 } //map_input
 
@@ -1790,9 +1813,13 @@ char get_next_kbd_char()
     if ( g_fileInputOffset < g_fileInputText.size() )
         return g_fileInputText[ g_fileInputOffset++ ];
 
+#ifdef NTVCM_KAYPRO
+    int ch = kaypro::read();
+    if ( EOF == ch )
+#else
     int ch = ConsoleConfiguration::portable_getch();
-
     if ( EOF == ch && !isatty( fileno( stdin ) ) )
+#endif
     {
         // Redirected input is exhausted and the app is waiting for a keystroke that can never come.
         // Returning EOF would hand it 0xff forever, so end the app as if it had exited. This lets
@@ -1814,10 +1841,14 @@ bool is_kbd_char_available( bool throttled = true )
     if ( g_fileInputOffset < g_fileInputText.size() )
         return true;
 
+#ifdef NTVCM_KAYPRO
+    return kaypro::ready();
+#else
     if ( throttled && g_sleepOnKbdLoop )
         return g_consoleConfig.throttled_kbhit();
 
     return g_consoleConfig.portable_kbhit();
+#endif
 } //is_kbd_char_available
 
 bool cpm_read_console( char * buf, size_t bufsize, uint8_t & out_len )
@@ -1839,12 +1870,12 @@ bool cpm_read_console( char * buf, size_t bufsize, uint8_t & out_len )
             break;
 
         if ( 5 == ch ) // ^e. move cursor to beginning of next line without sending line to be processed or adding a newline to the buffer
-            printf( "\n" );
+            console_printf( "\n" );
         else if ( 0x7f == ch || 8 == ch ) // ^h backspace / rubout / delete
         {
             if ( out_len > 0 )
             {
-                printf( "\x8 \x8" );
+                console_printf( "\x8 \x8" );
                 out_len--;
             }
         }
@@ -1852,19 +1883,19 @@ bool cpm_read_console( char * buf, size_t bufsize, uint8_t & out_len )
             continue;
         else if ( 0x12 == ch ) // ^r. emits a '#' then retypes the current line after a new line
         {
-            printf( "#\n" );
+            console_printf( "#\n" );
             for ( char i = 0; i < out_len; i++ )
                 send_character( buf[ i ] );
         }
         else if ( 0x15 == ch ) // ^u. write '#', discard current line, and move to next line for input
         {
-            printf( "#\n" );
+            console_printf( "#\n" );
             out_len = 0;
         }
         else if ( 0x18 == ch ) // ^x. removes all characters typed so far and starts again
         {
             for ( char i = 0; i < out_len; i++ )
-                printf( "\x8 \x8" );
+                console_printf( "\x8 \x8" );
             out_len = 0;
         }
         else
@@ -3198,7 +3229,11 @@ uint8_t x80_invoke_hook()
             // non-standard BDOS call sleep. DE contains a count of milliseconds 0-32767
 
             uint16_t ms = reg.D();
+#ifdef NTVCM_KAYPRO
+            kaypro::wait( ms );
+#else
             sleep_ms( ms );
+#endif
             break;
         }
 #ifdef NTVCM_RSS_SUPPORT
@@ -3292,7 +3327,7 @@ void help()
     printf( "            (for use with Turbo Pascal).\n" );
     printf( "  -c        never auto-detect ESC characters and change\n" );
     printf( "            to to 80x24 mode.\n" );
-#if defined( _WIN32 )  // Windows only
+#if defined( _WIN32 ) || defined( NTVCM_KAYPRO )
     printf( "  -C        always switch to 80x24 mode.\n" );
 #endif
     printf( "  -d        don't clear the display on exit when in 80x24 mode.\n" );
@@ -3352,7 +3387,9 @@ void version()
 
 void error( char const * perr = 0 )
 {
+#ifndef NTVCM_KAYPRO
     g_consoleConfig.RestoreConsole( false );
+#endif
     if ( perr )
         printf( "error: %s\n", perr );
     usage();
@@ -3726,7 +3763,9 @@ int main( int argc, char * argv[] )
 {
     try
     {
+#ifndef NTVCM_KAYPRO
         bump_thread_priority(); // for performance benchmarking only
+#endif
 
         memset( memory, 0, sizeof( memory ) - 1 ); // -1 for 16-bit systems
         memory[ sizeof( memory ) - 1 ] = 0; // again, for 16-bit systems
@@ -3788,7 +3827,7 @@ int main( int argc, char * argv[] )
                     printf("License CC0 1.0 Universal: See <https://creativecommons.org/publicdomain/zero/1.0/>.\n");
                     exit(0);
                 }
-#if defined( _WIN32 )  // Windows only
+#if defined( _WIN32 ) || defined( NTVCM_KAYPRO )
                 else if ( 'C' == parg[1] ) // MT - moved other wise option would be converted to lower case before it was tested
                     force80x24 = true;
 #endif
@@ -4108,6 +4147,10 @@ int main( int argc, char * argv[] )
             tracer.Trace( "starting execution of app '%s' size %ld\n", acCOM, file_size );
         }
 
+#ifdef NTVCM_KAYPRO
+        if ( !kaypro::open() )
+            return 1;
+#else
         if ( force80x24 )
             g_consoleConfig.EstablishConsoleOutput( 80, 24 );
 
@@ -4115,6 +4158,7 @@ int main( int argc, char * argv[] )
     g_consoleConfig.MakeKeyboardInputRaw(); // needed for non-Windows
 
         CPUCycleDelay delay( clockrate );
+#endif
 
 #ifdef WATCOMDOS
         uint32_t tStart = DosTimeInMS();
@@ -4127,12 +4171,21 @@ int main( int argc, char * argv[] )
         uint64_t total_cycles = 0;
         do
         {
+#ifdef NTVCM_KAYPRO
+            if ( !kaypro::pump() )
+                break;
+#endif
             total_cycles += x80_emulate( 10000 );
 
             if ( g_emulationEnded )
                 break;
 
+#ifdef NTVCM_KAYPRO
+            if ( clockrate )
+                kaypro::throttle( total_cycles, clockrate );
+#else
             delay.Delay( total_cycles );
+#endif
         } while ( true );
 
 #ifdef WATCOMDOS
@@ -4143,7 +4196,12 @@ int main( int argc, char * argv[] )
         high_resolution_clock::time_point tDone = high_resolution_clock::now();
 #endif
 
+#ifdef NTVCM_KAYPRO
+        if ( !kaypro::close( showPerformance || g_haltExecuted || g_exitCode ) )
+            return 1;
+#else
         g_consoleConfig.RestoreConsole( clearDisplayOnExit );
+#endif
 
         CloseFindFirst();
 

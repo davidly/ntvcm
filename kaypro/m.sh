@@ -12,9 +12,6 @@ if ! pkg-config --exists sdl2 vterm 2>/dev/null; then
     fi
 fi
 
-if [[ ! -x ../ntvcm || ../ntvcm.cxx -nt ../ntvcm ]]; then
-    (cd .. && bash mr.sh)
-fi
 rom=81-146a.bin
 hash=cde431c9e506edf11261f7e7d52fd60b1a43fe2d9ea0d3e06f271d4cab4884fa
 if [[ ! -f "$rom" ]]; then
@@ -29,8 +26,14 @@ echo "$hash  $rom" | shasum -a 256 -c -
     echo '};'
 } >font.inc
 
-# forkpty is in libutil on Linux and libSystem on macOS.
-libs=""
-if [[ $(uname) == Linux ]]; then libs=-lutil; fi
-${CXX:-c++} -O3 -std=c++17 -Wall -Wextra ${CXXFLAGS:-} $(pkg-config --cflags sdl2 vterm) \
-    sdl.cxx -o kaypro ${LDFLAGS:-} $(pkg-config --libs sdl2 vterm) $libs
+# Build the CPU and BDOS into the GUI. Never build or launch the console app.
+flags=(-O3 -std=c++17 -I.. -DNTVCM_KAYPRO)
+out=kaypro
+if [[ ${1:-} == --smoke ]]; then
+    flags+=(-DKAYPRO_SMOKE)
+    out=$2
+else
+    flags+=(-DNDEBUG)
+fi
+${CXX:-c++} "${flags[@]}" ${CXXFLAGS:-} $(pkg-config --cflags sdl2 vterm) \
+    kaypro.cxx ../ntvcm.cxx ../x80.cxx -o "$out" ${LDFLAGS:-} $(pkg-config --libs sdl2 vterm)
